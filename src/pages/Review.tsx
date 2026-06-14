@@ -1,13 +1,13 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Target, Flame, Trophy, Clock, ArrowRight, CheckCircle2, XCircle, Play, Zap, BarChart3 } from 'lucide-react'
+import { Target, Flame, Trophy, Clock, ArrowRight, CheckCircle2, XCircle, Play, Zap, BarChart3, ChevronDown, ChevronUp, FileText } from 'lucide-react'
 import { useStore } from '@/store/useStore'
 import { questions } from '@/data/questions'
 import { CATEGORY_CONFIG } from '@/data/types'
 import { useNavigate } from 'react-router-dom'
 
 export default function Review() {
-  const { getWeakPointsList, getStats, practiceRecords, markMastered, getTodayPracticeCount } = useStore()
+  const { getWeakPointsList, getStats, practiceRecords, markMastered, getTodayPracticeCount, getLatestRecordByQuestionId } = useStore()
   const navigate = useNavigate()
   const weakPoints = getWeakPointsList()
   const stats = getStats()
@@ -15,8 +15,53 @@ export default function Review() {
   const [activeTab, setActiveTab] = useState<'weak' | 'stats'>('weak')
   const [intensiveMode, setIntensiveMode] = useState(false)
   const [intensiveIndex, setIntensiveIndex] = useState(0)
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
+  const [fullTextIds, setFullTextIds] = useState<Set<string>>(new Set())
+  const [overflowMap, setOverflowMap] = useState<Record<string, boolean>>({})
+  const textRefs = useRef<Record<string, HTMLParagraphElement | null>>({})
 
   const intensiveList = weakPoints.slice(0, 5)
+
+  const toggleExpand = useCallback((questionId: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(questionId)) {
+        next.delete(questionId)
+      } else {
+        next.add(questionId)
+      }
+      return next
+    })
+  }, [])
+
+  const toggleFullText = useCallback((questionId: string) => {
+    setFullTextIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(questionId)) {
+        next.delete(questionId)
+      } else {
+        next.add(questionId)
+      }
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    const checkOverflow = () => {
+      const newOverflowMap: Record<string, boolean> = {}
+      Object.entries(textRefs.current).forEach(([id, el]) => {
+        if (el) {
+          const lineHeight = parseInt(getComputedStyle(el).lineHeight) || 20
+          const maxHeight = lineHeight * 3
+          newOverflowMap[id] = el.scrollHeight > maxHeight
+        }
+      })
+      setOverflowMap(newOverflowMap)
+    }
+    checkOverflow()
+    window.addEventListener('resize', checkOverflow)
+    return () => window.removeEventListener('resize', checkOverflow)
+  }, [expandedIds, weakPoints])
 
   const handleStartIntensive = useCallback(() => {
     if (intensiveList.length === 0) return
@@ -251,36 +296,113 @@ export default function Review() {
                   {weakPoints.map((wp, i) => {
                     const q = questions.find((q) => q.id === wp.questionId)
                     if (!q) return null
+                    const isExpanded = expandedIds.has(wp.questionId)
+                    const isFullText = fullTextIds.has(wp.questionId)
+                    const latestRecord = getLatestRecordByQuestionId(wp.questionId)
+                    const isOverflow = overflowMap[wp.questionId] && !isFullText
+
                     return (
                       <motion.div
                         key={wp.questionId}
                         initial={{ opacity: 0, x: -10 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: i * 0.05 }}
-                        className="bg-[#1a1a2e] rounded-xl border border-white/5 p-4 flex items-center gap-4 hover:border-white/10 transition-colors"
+                        className="bg-[#1a1a2e] rounded-xl border border-white/5 hover:border-white/10 transition-colors overflow-hidden"
                       >
-                        <div className="w-1 h-10 rounded-full shrink-0" style={{ backgroundColor: CATEGORY_CONFIG[q.category].color }} />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-white text-sm font-medium truncate">{q.text}</p>
-                          <div className="flex items-center gap-2 mt-1">
-                            <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: `${CATEGORY_CONFIG[q.category].color}15`, color: CATEGORY_CONFIG[q.category].color }}>
-                              {CATEGORY_CONFIG[q.category].label}
+                        <div className="p-4 flex items-center gap-4">
+                          <div className="w-1 h-10 rounded-full shrink-0" style={{ backgroundColor: CATEGORY_CONFIG[q.category].color }} />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-white text-sm font-medium truncate">{q.text}</p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: `${CATEGORY_CONFIG[q.category].color}15`, color: CATEGORY_CONFIG[q.category].color }}>
+                                {CATEGORY_CONFIG[q.category].label}
+                              </span>
+                              <span className="text-white/30 text-xs">最近: {new Date(wp.lastPracticeAt).toLocaleDateString()}</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-1 rounded-full bg-[#ff1744]/10 text-[#ff1744] text-xs font-bold">
+                              ×{wp.stuckCount}
                             </span>
-                            <span className="text-white/30 text-xs">最近: {new Date(wp.lastPracticeAt).toLocaleDateString()}</span>
+                            <button
+                              onClick={() => toggleExpand(wp.questionId)}
+                              className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 flex items-center justify-center transition-colors"
+                              title={isExpanded ? '收起作答' : '展开最近作答'}
+                            >
+                              {isExpanded ? (
+                                <ChevronUp className="w-4 h-4 text-white/60" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4 text-white/60" />
+                              )}
+                            </button>
+                            <button
+                              onClick={() => handleMarkMastered(wp.questionId)}
+                              className="w-8 h-8 rounded-lg bg-[#00e676]/10 hover:bg-[#00e676]/20 flex items-center justify-center transition-colors"
+                              title="标记已掌握"
+                            >
+                              <CheckCircle2 className="w-4 h-4 text-[#00e676]" />
+                            </button>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-1 rounded-full bg-[#ff1744]/10 text-[#ff1744] text-xs font-bold">
-                            ×{wp.stuckCount}
-                          </span>
-                          <button
-                            onClick={() => handleMarkMastered(wp.questionId)}
-                            className="w-8 h-8 rounded-lg bg-[#00e676]/10 hover:bg-[#00e676]/20 flex items-center justify-center transition-colors"
-                            title="标记已掌握"
-                          >
-                            <CheckCircle2 className="w-4 h-4 text-[#00e676]" />
-                          </button>
-                        </div>
+
+                        <AnimatePresence>
+                          {isExpanded && (
+                            <motion.div
+                              initial={{ height: 0, opacity: 0 }}
+                              animate={{ height: 'auto', opacity: 1 }}
+                              exit={{ height: 0, opacity: 0 }}
+                              transition={{ duration: 0.2 }}
+                              className="border-t border-white/5"
+                            >
+                              <div className="px-4 py-4">
+                                {latestRecord ? (
+                                  <div className="space-y-3">
+                                    <div className="flex items-center gap-3">
+                                      <div className="w-6 h-6 rounded-md bg-[#6366f1]/15 flex items-center justify-center shrink-0">
+                                        <FileText className="w-3.5 h-3.5 text-[#6366f1]" />
+                                      </div>
+                                      <span className="text-white/60 text-xs font-medium">最近一次作答</span>
+                                      <div className="flex items-center gap-1 ml-auto">
+                                        <Clock className="w-3 h-3 text-white/30" />
+                                        <span className="text-white/40 text-xs">
+                                          {latestRecord.actualTime}s / {latestRecord.timeLimit}s
+                                        </span>
+                                      </div>
+                                      <span className="text-white/20 text-xs">
+                                        {new Date(latestRecord.completedAt).toLocaleString()}
+                                      </span>
+                                    </div>
+                                    <div className="pl-9">
+                                      <p
+                                        ref={(el) => { textRefs.current[wp.questionId] = el }}
+                                        className={`text-white/70 text-sm leading-relaxed whitespace-pre-wrap ${
+                                          isOverflow ? 'line-clamp-3' : ''
+                                        }`}
+                                      >
+                                        {latestRecord.answer || <span className="text-white/30 italic">（未输入作答内容）</span>}
+                                      </p>
+                                      {overflowMap[wp.questionId] && (
+                                        <button
+                                          onClick={() => toggleFullText(wp.questionId)}
+                                          className="mt-2 text-[#6366f1] text-xs hover:text-[#818cf8] transition-colors"
+                                        >
+                                          {isFullText ? '收起' : '展开全部'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center gap-3 py-2">
+                                    <div className="w-6 h-6 rounded-md bg-white/5 flex items-center justify-center shrink-0">
+                                      <FileText className="w-3.5 h-3.5 text-white/30" />
+                                    </div>
+                                    <span className="text-white/30 text-sm">暂无作答记录</span>
+                                  </div>
+                                )}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </motion.div>
                     )
                   })}

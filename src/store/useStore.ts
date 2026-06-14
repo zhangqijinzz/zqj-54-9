@@ -18,6 +18,7 @@ interface AppState {
     streakDays: number
   }
   getTodayPracticeCount: () => number
+  getLatestRecordByQuestionId: (questionId: string) => PracticeRecord | undefined
 }
 
 const getToday = () => new Date().toISOString().split('T')[0]
@@ -122,6 +123,11 @@ export const useStore = create<AppState>()(
         const state = get()
         const today = getToday()
         return state.practiceRecords.filter((r) => r.completedAt.startsWith(today)).length
+      },
+
+      getLatestRecordByQuestionId: (questionId) => {
+        const state = get()
+        return state.practiceRecords.find((r) => r.questionId === questionId)
       },
     }),
     {
